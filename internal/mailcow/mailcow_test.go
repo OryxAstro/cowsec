@@ -1,10 +1,14 @@
 package mailcow
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 )
 
 // fakeMailcow answers mailcow's API the way mailcow does, quirks included.
@@ -97,5 +101,65 @@ func TestPolicyTarget(t *testing.T) {
 	}
 	if _, _, ok := policyTarget("everyone", "example.org"); ok {
 		t.Error("an unknown scope should be refused")
+	}
+}
+
+func TestQueueAndPasswordPolicyPayloads(t *testing.T) {
+	var gotPath, gotBody string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Write([]byte(`[]`))
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		gotPath, gotBody = r.URL.Path, strings.TrimSpace(string(b))
+		w.Write([]byte(`[{"type":"success","msg":"queue_command_success"}]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := chi.NewRouter()
+	Routes(r, &Client{base: srv.URL, key: "k", http: srv.Client()}, Options{})
+
+	cases := []struct {
+		name     string
+		method   string
+		target   string
+		body     string
+		wantPath string
+		wantJSON string
+	}{
+		{"delete single", http.MethodDelete, "/queue/65745F81816", "", "/api/v1/delete/mailq", `["65745F81816"]`},
+		{"flush queue", http.MethodPost, "/queue/flush", "", "/api/v1/edit/mailq", `{"attr":{"action":"flush"},"items":[]}`},
+		{"purge queue", http.MethodPost, "/queue/purge", "", "/api/v1/edit/mailq", `{"attr":{"action":"super_delete"},"items":[]}`},
+		{"hold item", http.MethodPost, "/queue/65745F81816/hold", "", "/api/v1/edit/mailq", `{"attr":{"action":"hold"},"items":["65745F81816"]}`},
+		{"unhold item", http.MethodPost, "/queue/65745F81816/unhold", "", "/api/v1/edit/mailq", `{"attr":{"action":"unhold"},"items":["65745F81816"]}`},
+		{"deliver item", http.MethodPost, "/queue/65745F81816/deliver", "", "/api/v1/edit/mailq", `{"attr":{"action":"deliver"},"items":["65745F81816"]}`},
+		{"password policy", http.MethodPut, "/password-policy", `{"length":12,"chars":true,"special_chars":false,"lowerupper":true,"numbers":true}`, "/api/v1/edit/passwordpolicy", `{"attr":{"chars":"1","length":"12","lowerupper":"1","numbers":"1","special_chars":"0"}}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotPath, gotBody = "", ""
+			req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			if gotPath != tc.wantPath {
+				t.Fatalf("mailcow path = %q, want %q", gotPath, tc.wantPath)
+			}
+			// Re-marshal through generic interface so key ordering is canonical.
+			var gotVal, wantVal interface{}
+			if err := json.Unmarshal([]byte(gotBody), &gotVal); err != nil {
+				t.Fatalf("invalid JSON sent: %s (%v)", gotBody, err)
+			}
+			_ = json.Unmarshal([]byte(tc.wantJSON), &wantVal)
+			gb, _ := json.Marshal(gotVal)
+			wb, _ := json.Marshal(wantVal)
+			if string(gb) != string(wb) {
+				t.Fatalf("mailcow body = %s, want %s", gb, wb)
+			}
+		})
 	}
 }

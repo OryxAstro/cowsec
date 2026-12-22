@@ -526,7 +526,7 @@ func mountExtras(r chi.Router, c *Client, o Options) {
 
 	// ---- empty the whole mail queue
 	r.Post("/queue/purge", func(w http.ResponseWriter, _ *http.Request) {
-		change(w, "edit/mailq", map[string]string{"action": "super_delete"})
+		change(w, "edit/mailq", map[string]interface{}{"items": []string{}, "attr": map[string]string{"action": "super_delete"}})
 	})
 }
 

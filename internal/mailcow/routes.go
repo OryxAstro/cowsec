@@ -393,7 +393,7 @@ func mount(r chi.Router, c *Client) {
 	// ---- mail queue
 	r.Get("/queue", get("get/mailq/all", true))
 	r.Post("/queue/flush", func(w http.ResponseWriter, _ *http.Request) {
-		change(w, "edit/mailq", map[string]string{"action": "flush"})
+		change(w, "edit/mailq", map[string]interface{}{"items": []string{}, "attr": map[string]string{"action": "flush"}})
 	})
 	r.Post("/queue/{qid}/{action}", func(w http.ResponseWriter, req *http.Request) {
 		qid, action := param(req, "qid"), param(req, "action")
@@ -401,7 +401,7 @@ func mount(r chi.Router, c *Client) {
 			fail(w, 400, fmt.Errorf("invalid request"))
 			return
 		}
-		change(w, "edit/mailq", map[string]interface{}{"items": []string{qid}, "action": action})
+		change(w, "edit/mailq", map[string]interface{}{"items": []string{qid}, "attr": map[string]string{"action": action}})
 	})
 	r.Delete("/queue/{qid}", func(w http.ResponseWriter, req *http.Request) {
 		qid := param(req, "qid")
@@ -409,7 +409,7 @@ func mount(r chi.Router, c *Client) {
 			fail(w, 400, fmt.Errorf("invalid queue id"))
 			return
 		}
-		change(w, "delete/mailq", map[string]interface{}{"items": []string{qid}})
+		change(w, "delete/mailq", []string{qid})
 	})
 
 	// ---- logs

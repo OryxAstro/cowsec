@@ -610,8 +610,10 @@ func mountSecurity(r chi.Router, c *Client, o Options) {
 			fail(w, 400, fmt.Errorf("a minimum length is between 6 and 64 characters"))
 			return
 		}
-		change(w, "edit/passwordpolicy", map[string]interface{}{"length": strconv.Itoa(in.Length), "chars": flag(in.Chars),
-			"special_chars": flag(in.SpecialChars), "lowerupper": flag(in.LowerUpper), "numbers": flag(in.Numbers)})
+		change(w, "edit/passwordpolicy", map[string]interface{}{"attr": map[string]interface{}{
+			"length": strconv.Itoa(in.Length), "chars": flag(in.Chars),
+			"special_chars": flag(in.SpecialChars), "lowerupper": flag(in.LowerUpper), "numbers": flag(in.Numbers),
+		}})
 	})
 
 	// ---- forwarding hosts: servers allowed to relay mail in (skipping greylisting and some checks)
